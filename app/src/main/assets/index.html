@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Carbo – pression et minuteur</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: an atelier tool, terse and exact, tutoiement.
+   IDEA: the CO2 regulator itself: a gauge face you read, then a timer you set.
+   PICTURE: a live manometer dial, needle on the pressure to set, copper tick on the keeping pressure.
+   COLOUR and TYPE: stout ink, amber beer accent, copper support, steel gauge; Barlow Condensed digits, Barlow text.
+   LAYOUT: phone first: dial and instruction on top, mode, launch, then the questions; two columns above 900px. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#15100c);--ink:light-dark(#1d1612,#f3ece2);--mut:light-dark(#6b5f55,#b5a898);--panel:light-dark(#f3f0eb,#211912);--line:light-dark(#ddd5ca,#3a2f26);--amber:#e39a2d;--copper:light-dark(#9c4f1c,#d4874b);--steel:light-dark(#56636c,#a7b3bb);--warn:light-dark(#b42318,#ff8a7a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:end;gap:8px 16px;padding:18px max(4vw,16px) 0}
+.top h1{font-size:34px;margin:0}.top p{margin:0;color:var(--mut);font-size:14px;flex:1 1 200px}
+nav{display:flex;gap:4px;padding:12px max(4vw,16px) 0;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{flex:none;min-height:44px;padding:0 16px;border:0;background:none;border-bottom:3px solid transparent;font-weight:600;cursor:pointer;color:var(--mut)}
+nav button[aria-current=page]{color:var(--ink);border-color:var(--amber)}
+.badge{display:inline-block;min-width:22px;padding:0 6px;margin-left:4px;border-radius:11px;background:var(--amber);color:#1d1612;font-size:13px;text-align:center}
+</style>
+<header class="top"><h1>Carbo</h1><p>Quelle pression mettre sur le fût, et quand c'est prêt.</p></header>
+<nav aria-label="Vues"><button data-v="calcul" aria-current="page">Calcul</button><button data-v="en-cours">En cours <span class="badge" id="nb">0</span></button><button data-v="equipement">Mes équipements</button></nav>
+
+<style>
+main{max-width:1240px;margin:0 auto;padding:16px max(4vw,16px) 48px}
+.view[hidden]{display:none}
+.grid{display:grid;gap:20px}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);align-items:start}.res{position:sticky;top:12px}}
+.res{background:var(--panel);border-radius:18px;padding:16px}
+.dial{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;justify-items:center}
+.dial svg{width:100%;max-width:340px;height:auto}
+.instr{text-align:center}
+.instr .lab{color:var(--mut);font-size:15px}
+.instr .num{font-size:clamp(48px,14vw,64px);display:block}
+.instr .num small{font-size:.45em;font-weight:500}
+.instr .dur{font-size:20px;font-weight:600}
+.instr .then{margin-top:6px;font-size:16px}.instr .then b{color:var(--copper)}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin:14px 0 10px;background:var(--bg);border-radius:12px;padding:4px}
+.seg button{min-height:48px;border:0;border-radius:9px;background:none;cursor:pointer;font-size:14px;line-height:1.15;padding:4px}
+.seg button[aria-pressed=true]{background:var(--amber);color:#1d1612;font-weight:600}
+.go{width:100%;min-height:52px;border:0;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:600;font-size:17px;cursor:pointer;margin-top:10px}
+.go:disabled{opacity:.4;cursor:not-allowed}
+.already{font-size:14px;color:var(--mut);text-align:center;margin:8px 0 0}
+.alerts{margin:12px 0 0;padding:0;list-style:none}.alerts li{color:var(--warn);font-size:14px;padding:6px 0 0 18px;position:relative}
+.alerts li::before{content:"";position:absolute;left:2px;top:13px;width:8px;height:8px;border-radius:50%;background:var(--warn)}
+</style>
+<main>
+<section class="view" id="v-calcul">
+<div class="grid">
+ <div class="res" aria-live="polite">
+  <div class="dial"><svg id="gauge" viewBox="0 0 240 168" role="img" aria-label="Manomètre"></svg>
+   <div class="instr"><span class="lab" id="lab1">Règle le détendeur sur</span><span class="num" id="p1">–</span><span class="dur" id="t1"></span><div class="then" id="then"></div></div>
+  </div>
+  <div class="seg" role="group" aria-label="Mode"><button data-m="duree">Rapide<br>je choisis la durée</button><button data-m="pression">Rapide<br>je choisis la pression</button><button data-m="lent">Lent<br>pression de service</button></div>
+  <div class="row" id="r-duree"><label for="dureeH">Prêt dans</label><input id="dureeH" inputmode="decimal"><span>heures</span></div>
+  <div class="row" id="r-pression"><label for="pressionBar">Pression appliquée</label><input id="pressionBar" inputmode="decimal"><span>bar</span></div>
+  <button class="go" id="go">Lancer et programmer l'alarme</button>
+  <p class="already" id="already"></p>
+  <ul class="alerts" id="alerts"></ul>
+ </div>
+
+<style>
+.qs{display:grid;gap:14px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:6px 14px 12px;margin:0}
+legend,summary{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:22px;padding:0 4px}
+details{border:1px solid var(--line);border-radius:14px;padding:8px 14px}details[open]{padding-bottom:12px}
+summary{cursor:pointer;min-height:36px;display:flex;align-items:center}summary .hint{font:400 14px Barlow,sans-serif;color:var(--mut);margin-left:auto;padding-left:8px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,7em) 3.2em;align-items:center;gap:8px;padding:6px 0}
+.row.wide{grid-template-columns:minmax(0,1fr) minmax(0,15em)}
+@media(max-width:600px){.row.wide{grid-template-columns:minmax(0,1fr);gap:4px}}
+.row label{font-size:15px}.row span{color:var(--mut);font-size:14px}
+.row input,.row select{width:100%;min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+.row input{text-align:right}
+.row.off{opacity:.38}
+.help{font-size:13px;color:var(--mut);margin:-2px 0 4px}
+.out{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px dashed var(--line);margin-top:4px}.out b{font-family:"Barlow Condensed",sans-serif;font-size:20px}
+</style>
+ <div class="qs">
+  <fieldset><legend>Ta bière et ton fût</legend>
+   <div class="row wide"><label for="style">Style</label><select id="style"></select></div>
+   <p class="help" id="styleHelp"></p>
+   <div class="row"><label for="volOverride">Autre carbonatation (facultatif)</label><input id="volOverride" inputmode="decimal" placeholder="auto"><span>vol</span></div>
+   <div class="row wide"><label for="kegId">Fût</label><select id="kegId"></select></div>
+   <div class="row"><label for="kegVol">Volume de bière</label><input id="kegVol" inputmode="decimal"><span>L</span></div>
+   <div class="row"><label for="kegT">Température au frigo</label><input id="kegT" inputmode="decimal"><span>°C</span></div>
+  </fieldset>
+  <fieldset><legend>Ta fermentation</legend>
+   <div class="row wide"><label for="fermMode">Comment as-tu fermenté ?</label><select id="fermMode"><option value="sans">Sans pression (barboteur)</option><option value="sous">Sous pression (spunding)</option></select></div>
+   <div class="row"><label for="fermT">Température en fin de fermentation</label><input id="fermT" inputmode="decimal"><span>°C</span></div>
+   <div class="row" data-if="sous"><label for="fermP">Pression lue au manomètre en fin de fermentation</label><input id="fermP" inputmode="decimal"><span>bar</span></div>
+   <div class="row wide" data-if="sous"><label for="vanne">Vanne fermée avant la fin (encore 5 points de densité à faire) ?</label><select id="vanne"><option value="oui">Oui</option><option value="non">Non</option><option value="nsp">Je ne sais pas</option></select></div>
+  </fieldset>
+  <details id="dCrash"><summary>Cold crash <span class="hint" id="crashHint"></span></summary>
+   <div class="row wide"><label for="crash">As-tu fait un cold crash ?</label><select id="crash"><option value="non">Non</option><option value="ouvert">Oui, fermenteur ouvert</option><option value="ferme">Oui, fermenteur fermé sans CO2</option><option value="co2">Oui, bouteille de CO2 branchée</option></select></div>
+   <div class="row" data-c="ferme co2"><label for="crashT">Température du cold crash</label><input id="crashT" inputmode="decimal"><span>°C</span></div>
+   <div class="row" data-c="co2"><label for="crashP">Pression de CO2 pendant le crash</label><input id="crashP" inputmode="decimal"><span>bar</span></div>
+   <div class="row" data-c="co2"><label for="crashJ">Durée du cold crash</label><input id="crashJ" inputmode="decimal"><span>jours</span></div>
+   <div class="row wide" data-c="ferme co2"><label for="fermId">Fermenteur</label><select id="fermId"></select></div>
+   <div class="row" data-c="ferme co2"><label for="fermVol">Volume de bière dans le fermenteur</label><input id="fermVol" inputmode="decimal"><span>L</span></div>
+   <div class="row wide"><label for="transfert">Passage dans le fût</label><select id="transfert"><option value="ferme">Fermé, poussé au CO2</option><option value="siphon">Siphon ou à l'air libre</option></select></div>
+  </details>
+  <details><summary>Service <span class="hint" id="servHint"></span></summary>
+   <div class="row wide"><label for="tube">Tuyau fût → robinet</label><select id="tube"></select></div>
+   <div class="row"><label for="haut">Hauteur bière → robinet</label><input id="haut" inputmode="decimal"><span>cm</span></div>
+   <div class="row"><label for="servT">Température de service</label><input id="servT" inputmode="decimal" placeholder="frigo"><span>°C</span></div>
+   <div class="out"><span>Pression au manomètre</span><b id="pServ">–</b></div>
+   <div class="out"><span>Longueur de tuyau (couper un peu plus long)</span><b id="lTube">–</b></div>
+  </details>
+  <details><summary>Réglage du modèle</summary>
+   <div class="row"><label for="cal">Facteur de calibration</label><input id="cal" inputmode="decimal"><span></span></div>
+   <p class="help">1 = modèle d'origine. Mets plus de 1 si tes fûts carbonatent plus vite que prévu, moins de 1 s'ils sont plus lents.</p>
+  </details>
+ </div>
+</div>
+</section>
+
+<style>
+.cards{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,340px),1fr))}
+.card{background:var(--panel);border-radius:16px;padding:16px;display:grid;gap:8px}
+.card h2{font-size:24px;margin:0}
+.card .when{color:var(--mut);font-size:14px}
+.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--amber);border-radius:7px}
+.card.done .bar i{background:var(--copper)}
+.kv{display:flex;justify-content:space-between;gap:8px;font-size:15px}.kv b{font-family:"Barlow Condensed",sans-serif;font-size:20px;white-space:nowrap}
+.step{font-size:15px}.step b{white-space:nowrap}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);text-decoration:none;cursor:pointer;font-weight:600}
+.btn.main{background:var(--amber);border-color:var(--amber);color:#1d1612}
+.empty{color:var(--mut);max-width:60ch}
+.okal{display:inline-flex;align-items:center;min-height:44px;padding:0 12px;border-radius:10px;background:var(--bg);font-weight:600;font-size:15px}
+.perm{background:var(--panel);border-left:4px solid var(--warn);border-radius:10px;padding:10px 14px;margin:0 0 14px;display:grid;gap:8px}
+.dlg{background:var(--panel);border:2px solid var(--amber);border-radius:16px;padding:16px;margin-bottom:16px;display:grid;gap:10px}
+.dlg input{min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);width:100%;font-size:16px}
+.note{font-size:14px;color:var(--mut)}
+</style>
+<section class="view" id="v-en-cours" hidden>
+ <div class="dlg" id="dlg" hidden>
+  <label for="sName"><b>Nom de ce fût</b></label><input id="sName" maxlength="60">
+  <p class="note" id="dlgTxt"></p>
+  <div class="acts"><button class="btn main" id="dlgOk">Démarrer maintenant</button><button class="btn" id="dlgNo">Annuler</button></div>
+ </div>
+ <div class="cards" id="cards"></div>
+ <div class="perm" id="perm" hidden><span id="permTxt"></span><button class="btn" id="permBtn">Ouvrir les réglages</button></div>
+ <p class="note" id="alNote">L'alarme passe par Google Agenda : touche « Ajouter l'alarme », enregistre l'événement, et ton Pixel te prévient à l'heure dite, même écran verrouillé. Dans l'événement, règle la notification sur « Au début de l'événement ».</p>
+</section>
+
+<style>
+.eq h2{font-size:26px;margin:18px 0 6px}
+.tbl{width:100%;border-collapse:collapse}.tbl th{font-size:13px;color:var(--mut);text-align:left;font-weight:500;padding:4px}
+.tbl td{padding:4px}.tbl input{width:100%;min-height:44px;padding:6px 8px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:16px}
+.tbl td.n input{text-align:right}.tbl .x{width:44px;min-height:44px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--mut)}
+@media(max-width:600px){.tbl thead{display:none}.tbl tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) 44px;gap:4px;padding:8px 0;border-bottom:1px solid var(--line)}.tbl td:first-child{grid-column:1/-1}.tbl td{padding:0}.tbl td.n::before{content:attr(data-l);display:block;font-size:12px;color:var(--mut)}}
+</style>
+<section class="view eq" id="v-equipement" hidden>
+ <p class="note">Diamètre intérieur au niveau de la bière. Pour les fermenteurs, le volume total (jusqu'au bouchon) sert au cold crash fermé. Les valeurs des fermenteurs 30 L et 55 L sont indicatives : mesure les tiens.</p>
+ <h2>Fûts</h2>
+ <table class="tbl"><thead><tr><th>Nom</th><th>Ø (cm)</th><th>Capacité (L)</th><th>P max (bar)</th><th></th></tr></thead><tbody id="tKegs"></tbody></table>
+ <button class="btn" id="addKeg">Ajouter un fût</button>
+ <h2>Fermenteurs</h2>
+ <table class="tbl"><thead><tr><th>Nom</th><th>Ø (cm)</th><th>Volume total (L)</th><th>P max (bar)</th><th></th></tr></thead><tbody id="tFerms"></tbody></table>
+ <button class="btn" id="addFerm">Ajouter un fermenteur</button>
+ <p class="note" id="sync"></p>
+ <div id="testBox" hidden><h2>Alarme</h2><p class="note">Vérifie que ton téléphone sonne bien : une alarme de test se déclenche 10 secondes après avoir touché le bouton (tu peux verrouiller l'écran).</p><button class="btn" id="testAl">Tester l'alarme</button> <span class="note" id="testMsg"></span></div>
+</section>
+</main>
+
+<script>
+{
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fr = (x, d = 2) => Number.isFinite(x) ? x.toLocaleString("fr-FR", {minimumFractionDigits: d, maximumFractionDigits: d}) : "–";
+const num = v => { const n = parseFloat(String(v ?? "").replace(",", ".")); return Number.isFinite(n) ? n : NaN; };
+
+/* ---------- modèle (identique au fichier Excel Outils Carbo v3) ---------- */
+const K0 = 0.264321;
+const F = T => 32 + 1.8 * T;
+const znBar = (V, T) => { const f = F(T); return (-16.6999 - 0.0101059 * f + 0.00116512 * f * f + 0.173354 * f * V + 4.24267 * V - 0.0684226 * V * V) * 0.0689476; };
+const znVol = (P, T) => { const f = F(T), b = 0.173354 * f + 4.24267, c = -16.6999 - 0.0101059 * f + 0.00116512 * f * f - P / 0.0689476; return (b - Math.sqrt(b * b + 4 * 0.0684226 * c)) / (2 * 0.0684226); };
+const kH = T => 0.000005 * T * T - 0.0004 * T + 0.0134;
+const area = d => Math.PI * (d / 200) ** 2;
+function crashClosed(Vb, Vh, c1, P1, T1, T2) {
+  const N = Vb * c1 + Vh * ((P1 / 0.0689476 + 14.696) / 14.696) * 273.15 / (T1 + 273.15);
+  const g = Vh * 273.15 / ((T2 + 273.15) * 14.696), f = F(T2);
+  const A = -16.6999 - 0.0101059 * f + 0.00116512 * f * f, B = 0.173354 * f + 4.24267, C = -0.0684226;
+  const a = g * C, b = Vb + g * B, c = g * (A + 14.696) - N;
+  const V = (-b + Math.sqrt(b * b - 4 * a * c)) / (2 * a);
+  return {V, P: (A + B * V + C * V * V) * 0.0689476};
+}
+
+const STYLES = [["Bitter, mild, ale anglaise","1,5 – 2,0",1.8],["Stout, porter","1,8 – 2,3",2.0],["Pale ale / amber / IPA US","2,2 – 2,6",2.4],["Hazy pale / NEIPA","2,2 – 2,5",2.3],["Kölsch, lager, pils","2,4 – 2,8",2.6],["Bière de garde","2,3 – 2,7",2.5],["Dubbel, ale belge","2,3 – 2,9",2.6],["Saison, tripel","2,8 – 3,5",3.0],["Weizen","3,3 – 4,5",3.6],["Gueuze, lambic fruité","3,0 – 4,5",3.5]];
+const TUBES = [["Plastique 4 mm",0.63],["EVABarrier 4 mm (KegLand)",0.475],["Plastique 4,7 mm (3/16\")",0.68],["Plastique 6,35 mm",0.2],["Plastique 8 mm",0.1],["Plastique 9,5 mm",0.045],["Inox 6,35 mm",0.45],["Inox 8 mm",0.113],["Inox 9,5 mm",0.045]];
+const DEF_EQ = {kegs:[{id:"k1",name:"Fût HK",d:23,cap:"",pmax:""},{id:"k2",name:"Corny 19 L",d:21,cap:19,pmax:""},{id:"k3",name:"Oxebar",d:15.5,cap:"",pmax:""},{id:"k4",name:"MiniKeg 4 L",d:13.5,cap:4,pmax:""}],
+  ferms:[{id:"f1",name:"Fermenteur 30 L",d:32,vol:30,pmax:""},{id:"f2",name:"Fermenteur 55 L",d:40,vol:55,pmax:1.5}]};
+const DEF_ST = {style:2,volOverride:"",kegId:"k2",kegVol:19,kegT:3,fermMode:"sous",fermT:20,fermP:1,vanne:"oui",crash:"co2",crashT:7,crashP:1,crashJ:3,fermId:"f1",fermVol:23,transfert:"ferme",mode:"duree",dureeH:48,pressionBar:2,tube:0,haut:40,servT:"",cal:1};
+
+const NATIVE = window.CarboNative || null;
+const LS = {get(k){try{const v = NATIVE ? NATIVE.load("carbo:" + k) : localStorage.getItem("carbo:" + k); return v ? JSON.parse(v) : null;}catch(e){return null;}},
+  set(k, v){try{const j = JSON.stringify(v); if (NATIVE) NATIVE.save("carbo:" + k, j); else localStorage.setItem("carbo:" + k, j);}catch(e){}}};
+let eq = LS.get("equip") || structuredClone(DEF_EQ);
+let st = Object.assign({}, DEF_ST, LS.get("form") || {});
+let ss = LS.get("sessions") || [];
+let db = null, uid = null, view = "calcul", R = null, pending = null;
+
+function compute() {
+  const n = k => num(st[k]);
+  const sty = STYLES[st.style] || STYLES[2];
+  const Vt = Number.isFinite(n("volOverride")) && n("volOverride") > 0 ? n("volOverride") : sty[2];
+  const keg = eq.kegs.find(k => k.id === st.kegId) || eq.kegs[0];
+  const ferm = eq.ferms.find(f => f.id === st.fermId) || eq.ferms[0];
+  const Tk = n("kegT"), Vb = n("kegVol"), cal = n("cal") > 0 ? n("cal") : 1, al = [];
+  const pOk = st.fermMode === "sous" && st.vanne === "oui";
+  const Pf = pOk ? n("fermP") : 0;
+  if (st.fermMode === "sous" && st.vanne !== "oui") al.push("Vanne fermée trop tard (ou inconnu) : par prudence, la bière est comptée comme fermentée sans pression.");
+  const c1 = znVol(Pf, n("fermT"));
+  let V0 = c1, crashP = null;
+  if (st.crash === "ferme" || st.crash === "co2") {
+    const fV = n("fermVol"), S = ferm ? area(num(ferm.d)) : NaN;
+    if (ferm && num(ferm.pmax) > 0 && (Pf > num(ferm.pmax) || (st.crash === "co2" && n("crashP") > num(ferm.pmax)))) al.push("Pression supérieure à la pression max du fermenteur.");
+    if (st.crash === "ferme") {
+      const Vh = ferm ? num(ferm.vol) - fV : NaN;
+      if (!(Vh >= 0)) al.push("Cold crash fermé : indique le volume total du fermenteur (Mes équipements), supérieur au volume de bière.");
+      else { const r = crashClosed(fV, Vh, c1, Pf, n("fermT"), n("crashT")); V0 = r.V; crashP = r.P;
+        if (r.P < 0) al.push("Cold crash fermé : le fermenteur passe en dépression (" + fr(r.P) + " bar). Il peut aspirer le barboteur ou s'écraser s'il est en plastique : branche la bouteille de CO2."); }
+    } else if (S > 0 && fV > 0) {
+      const kf = kH(n("crashT")) * K0 / (fV / 1000 / S) * cal, Vs = znVol(n("crashP"), n("crashT"));
+      V0 = Vs - (Vs - c1) * Math.exp(-kf * n("crashJ") * 24);
+    } else al.push("Cold crash sous CO2 : indique le diamètre du fermenteur (Mes équipements) et le volume de bière.");
+  }
+  if (st.transfert === "siphon") V0 = Math.max(0, V0 - 0.1);
+  const S = keg ? area(num(keg.d)) : NaN, h = Vb / 1000 / S, k = kH(Tk) * K0 / h * cal;
+  if (keg && num(keg.cap) > 0 && Vb > num(keg.cap)) al.push("Le volume de bière dépasse la capacité du fût.");
+  const Peq = znBar(Vt, Tk);
+  let P1 = NaN, t1 = NaN, Vsat = NaN, ok = Number.isFinite(k) && k > 0;
+  if (ok && V0 >= Vt) { P1 = Peq; t1 = 0; if (V0 > Vt + 0.1) al.push("La bière est déjà plus gazeuse que la cible : purge le fût et règle directement " + fr(Peq) + " bar."); }
+  else if (ok && st.mode === "duree") { t1 = n("dureeH"); Vsat = V0 + (Vt - V0) / (1 - Math.exp(-k * t1)); P1 = znBar(Vsat, Tk); }
+  else if (ok && st.mode === "pression") { P1 = n("pressionBar"); Vsat = znVol(P1, Tk);
+    if (Vsat <= Vt) { t1 = NaN; al.push("Cette pression est trop faible pour atteindre la cible : augmente-la."); } else t1 = Math.log((Vsat - V0) / (Vsat - Vt)) / k; }
+  else if (ok) { P1 = Peq; Vsat = Vt; t1 = Vt - V0 <= 0.2 ? 0 : Math.log((Vt - V0) / 0.2) / k; }
+  if (keg && num(keg.pmax) > 0 && P1 > num(keg.pmax)) al.push("La pression dépasse la pression max du fût : choisis une durée plus longue.");
+  if (P1 > 3) al.push("Pression élevée (plus de 3 bar) : choisis plutôt une durée plus longue, ou redescends bien à l'heure.");
+  if (!ok) al.push("Vérifie le fût (diamètre) et le volume de bière.");
+  const Ts = Number.isFinite(n("servT")) ? n("servT") : Tk, tube = TUBES[st.tube] || TUBES[0];
+  const Pserv = znBar(Vt, Ts) + 0.04, res = Pserv - 0.08 - 0.03 - n("haut") * 1.13 / 1000;
+  return {sty, Vt, V0, Peq, P1, t1, Vsat, k, keg, al, crashP, Pserv, L: res <= 0 ? 0 : res / tube[1]};
+}
+
+/* ---------- manomètre ---------- */
+function gauge(p, peq) {
+  const max = 4, cx = 120, cy = 112, Rr = 92, th = v => (210 - 240 * Math.min(Math.max(v, 0), max) / max) * Math.PI / 180;
+  const pt = (v, r) => [cx + r * Math.cos(th(v)), cy - r * Math.sin(th(v))];
+  const arc = (v, r) => { const [x0, y0] = pt(0, r), [x1, y1] = pt(v, r); return `M${x0.toFixed(1)} ${y0.toFixed(1)}A${r} ${r} 0 ${240 * Math.min(v, max) / max > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
+  let s = `<path d="${arc(max, Rr)}" fill="none" stroke="var(--line)" stroke-width="14" stroke-linecap="round"/>`;
+  if (p > 0) s += `<path d="${arc(p, Rr)}" fill="none" stroke="var(--amber)" stroke-width="14" stroke-linecap="round"/>`;
+  for (let v = 0; v <= max + 1e-9; v += 0.5) { const [a, b] = pt(v, Rr - 12), [c, d] = pt(v, Rr - (v % 1 ? 18 : 24));
+    s += `<line x1="${a.toFixed(1)}" y1="${b.toFixed(1)}" x2="${c.toFixed(1)}" y2="${d.toFixed(1)}" stroke="var(--steel)" stroke-width="${v % 1 ? 1.5 : 2.5}"/>`;
+    if (!(v % 1)) { const [x, y] = pt(v, Rr - 38); s += `<text x="${x.toFixed(1)}" y="${(y + 5).toFixed(1)}" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-size="15" fill="var(--mut)">${v}</text>`; } }
+  if (peq > 0) { const [x, y] = pt(peq, Rr + 13); s += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="5" fill="var(--copper)"/>`; }
+  const [nx, ny] = pt(Number.isFinite(p) ? p : 0, Rr - 20);
+  s += `<line x1="${cx}" y1="${cy}" x2="${nx.toFixed(1)}" y2="${ny.toFixed(1)}" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="9" fill="var(--ink)"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="var(--amber)"/>`;
+  s += `<text x="${cx}" y="${cy + 40}" text-anchor="middle" font-family="Barlow Condensed, Arial Narrow, sans-serif" font-size="14" fill="var(--mut)">bar</text>`;
+  $("#gauge").innerHTML = s;
+}
+
+const dur = h => { if (!Number.isFinite(h)) return "–"; if (h < 1) return Math.round(h * 60) + " min"; const d = Math.floor(h / 24), r = Math.round(h - d * 24); return d ? `${d} j ${r} h` : `${Math.round(h)} h`; };
+const when = t => new Date(t).toLocaleString("fr-FR", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+
+function renderCalc() {
+  R = compute();
+  $("#styleHelp").textContent = `Plage habituelle : ${R.sty[1]} vol. Cible retenue : ${fr(R.Vt, 1)} vol.`;
+  $$(".seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === st.mode));
+  $("#r-duree").hidden = st.mode !== "duree"; $("#r-pression").hidden = st.mode !== "pression";
+  $$("[data-if]").forEach(r => r.classList.toggle("off", st.fermMode !== r.dataset.if));
+  $$("[data-c]").forEach(r => r.classList.toggle("off", !r.dataset.c.split(" ").includes(st.crash)));
+  gauge(R.P1, R.Peq);
+  const nothing = R.t1 === 0, lent = st.mode === "lent";
+  $("#lab1").textContent = nothing ? "Règle directement" : "Règle le détendeur sur";
+  $("#p1").innerHTML = Number.isFinite(R.P1) ? `${fr(R.P1)} <small>bar</small>` : "–";
+  $("#t1").textContent = nothing ? "c'est déjà carbonaté" : Number.isFinite(R.t1) ? (lent ? `prêt dans ${dur(R.t1)} environ` : `pendant ${dur(R.t1)}`) : "";
+  $("#then").innerHTML = nothing || lent ? "Pression à garder ensuite : <b>" + fr(R.Peq) + " bar</b>" : `Puis purge et redescends à <b>${fr(R.Peq)} bar</b>`;
+  $("#already").textContent = `CO2 déjà dans la bière : ${fr(R.V0)} vol (${Math.round(100 * R.V0 / R.Vt)} % de la cible).`;
+  $("#alerts").innerHTML = R.al.map(a => `<li>${esc(a)}</li>`).join("");
+  $("#go").disabled = !(Number.isFinite(R.t1) && R.t1 > 0);
+  $("#crashHint").textContent = $("#crash").selectedOptions[0]?.textContent || "";
+  $("#pServ").textContent = fr(R.Pserv) + " bar"; $("#lTube").textContent = fr(R.L) + " m";
+  $("#servHint").textContent = fr(R.Pserv) + " bar";
+}
+
+function fillSelects() {
+  const opt = (arr, lab, val) => arr.map((x, i) => `<option value="${esc(val(x, i))}">${esc(lab(x))}</option>`).join("");
+  $("#style").innerHTML = opt(STYLES, x => `${x[0]} (${x[1]})`, (x, i) => i);
+  $("#kegId").innerHTML = opt(eq.kegs, x => x.name || "(sans nom)", x => x.id);
+  $("#fermId").innerHTML = opt(eq.ferms, x => x.name || "(sans nom)", x => x.id);
+  $("#tube").innerHTML = opt(TUBES, x => x[0], (x, i) => i);
+  if (!eq.kegs.some(k => k.id === st.kegId) && eq.kegs[0]) st.kegId = eq.kegs[0].id;
+  if (!eq.ferms.some(f => f.id === st.fermId) && eq.ferms[0]) st.fermId = eq.ferms[0].id;
+  Object.keys(DEF_ST).forEach(k => { const el = document.getElementById(k); if (el) el.value = st[k]; });
+}
+
+/* ---------- carbonatations en cours ---------- */
+function progress(s, t) {
+  const h = Math.max(0, (t - s.start) / 3.6e6);
+  if (s.mode === "lent") return s.Vt - (s.Vt - s.V0) * Math.exp(-s.k * h);
+  return h >= s.t1 ? s.Vt : s.Vsat - (s.Vsat - s.V0) * Math.exp(-s.k * h);
+}
+function alarmText(s) {
+  return s.mode === "lent"
+    ? {title: `Carbo : ${s.name} est prêt`, text: `Environ ${fr(s.Vt, 1)} vol. Garde ${fr(s.p2)} bar.`}
+    : {title: `Carbo : redescends ${s.name}`, text: `Fin de la carbo rapide à ${fr(s.p1)} bar. Purge le fût puis règle ${fr(s.p2)} bar (pression à garder).`};
+}
+function gcal(s) {
+  const z = d => new Date(d).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const {title, text: det} = alarmText(s);
+  return "https://calendar.google.com/calendar/render?action=TEMPLATE&text=" + encodeURIComponent(title) + "&dates=" + z(s.end) + "/" + z(s.end + 9e5) + "&details=" + encodeURIComponent(det);
+}
+function renderCards() {
+  $("#nb").textContent = ss.length;
+  const now = Date.now();
+  $("#cards").innerHTML = ss.length ? ss.map(s => {
+    const v = progress(s, now), pc = Math.max(0, Math.min(100, 100 * (v - s.V0) / Math.max(1e-6, s.Vt - s.V0))), left = (s.end - now) / 3.6e6, done = left <= 0;
+    const step = s.mode === "lent" ? `Garde <b>${fr(s.p2)} bar</b> jusqu'au bout.` : done ? `Purge le fût et règle <b>${fr(s.p2)} bar</b>.` : `Détendeur sur <b>${fr(s.p1)} bar</b>, puis <b>${fr(s.p2)} bar</b>.`;
+    return `<article class="card${done ? " done" : ""}"><h2>${esc(s.name)}</h2><div class="when">Démarré ${esc(when(s.start))} · fin ${esc(when(s.end))}</div>
+      <div class="bar" role="progressbar" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pc.toFixed(1)}%"></i></div>
+      <div class="kv"><span>Carbonatation estimée</span><b>${fr(v)} / ${fr(s.Vt, 1)} vol</b></div>
+      <div class="kv"><span>${done ? "Terminé" : "Reste"}</span><b>${done ? "c'est prêt" : esc(dur(left))}</b></div>
+      <div class="step">${step}</div>
+      <div class="acts">${NATIVE ? `<span class="okal">${done ? "Alarme passée" : "Alarme programmée : " + esc(when(s.end))}</span>` : `<a class="btn main" href="${esc(gcal(s))}" target="_blank" rel="noopener">Ajouter l'alarme</a>`}<button class="btn" data-del="${esc(s.id)}">${done ? "Terminer" : "Supprimer"}</button></div></article>`;
+  }).join("") : `<p class="empty">Aucune carbonatation en cours. Fais ton calcul, puis touche « Lancer et programmer l'alarme ».</p>`;
+}
+
+/* ---------- équipements ---------- */
+function renderEq() {
+  const dv = v => String(v ?? "").replace(".", ",");
+  const row = (x, kind) => `<tr data-id="${esc(x.id)}" data-k="${kind}"><td><input data-f="name" value="${esc(x.name)}" aria-label="Nom"></td>
+    <td class="n" data-l="Ø (cm)"><input data-f="d" inputmode="decimal" value="${esc(dv(x.d))}" aria-label="Diamètre"></td>
+    <td class="n" data-l="${kind === "kegs" ? "Capacité (L)" : "Volume total (L)"}"><input data-f="${kind === "kegs" ? "cap" : "vol"}" inputmode="decimal" value="${esc(dv(kind === "kegs" ? x.cap : x.vol))}" aria-label="Volume"></td>
+    <td class="n" data-l="P max (bar)"><input data-f="pmax" inputmode="decimal" value="${esc(dv(x.pmax))}" aria-label="Pression max"></td>
+    <td><button class="x" data-rm aria-label="Supprimer">×</button></td></tr>`;
+  $("#tKegs").innerHTML = eq.kegs.map(x => row(x, "kegs")).join("");
+  $("#tFerms").innerHTML = eq.ferms.map(x => row(x, "ferms")).join("");
+}
+
+/* ---------- sauvegarde : mémoire Claude si dispo, sinon cet appareil ---------- */
+const chain = {};
+function save(name, obj) {
+  LS.set(name, obj);
+  if (!db) return;
+  chain[name] = (chain[name] || Promise.resolve()).then(() => db.doc(`data/users/${uid}/${name}`).set({v: obj})).catch(() => { $("#sync").textContent = "Sauvegarde en ligne impossible pour l'instant : données gardées sur cet appareil."; });
+}
+async function initDb() {
+  try {
+    if (!window.claude || !window.claude.use) return;
+    const [d, u] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
+    if (!d || !u) return;
+    const id = await u.id(); if (!id) return;
+    const timer = setTimeout(() => { $("#sync").textContent = "Synchronisation pas encore disponible : données gardées sur cet appareil."; }, 10000);
+    const docs = await Promise.all(["equip", "sessions", "form"].map(n => d.doc(`data/users/${id}/${n}`).get()));
+    clearTimeout(timer); db = d; uid = id;
+    const val = (s, ok) => s.exists && ok(s.data().v) ? s.data().v : null;
+    const e = val(docs[0], v => v && Array.isArray(v.kegs) && Array.isArray(v.ferms)), s = val(docs[1], Array.isArray), f = val(docs[2], v => v && typeof v === "object");
+    if (e) eq = e; else save("equip", eq);
+    if (s) ss = s; else if (ss.length) save("sessions", ss);
+    if (f) st = Object.assign({}, DEF_ST, f);
+    $("#sync").textContent = "Équipements et carbonatations synchronisés entre tes appareils.";
+    fillSelects(); renderEq(); renderCalc(); renderCards();
+  } catch (err) { db = null; }
+}
+
+/* ---------- événements ---------- */
+function show(v) {
+  view = v;
+  $$("nav button").forEach(b => b.dataset.v === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current"));
+  $$(".view").forEach(s => s.hidden = s.id !== "v-" + v);
+  try { if (location.hash.slice(1) !== v) history.replaceState(null, "", "#" + v); } catch (e) {}
+  if (v === "en-cours") renderCards();
+}
+$$("nav button").forEach(b => b.addEventListener("click", () => show(b.dataset.v)));
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["calcul", "en-cours", "equipement"].includes(h)) show(h); });
+$$(".seg button").forEach(b => b.addEventListener("click", () => { st.mode = b.dataset.m; renderCalc(); save("form", st); }));
+$("#v-calcul").addEventListener("input", e => { if (e.target.id in DEF_ST) { st[e.target.id] = e.target.value; renderCalc(); } });
+$("#v-calcul").addEventListener("change", e => { if (e.target.id in DEF_ST) { st[e.target.id] = e.target.value; renderCalc(); save("form", st); } });
+$("#go").addEventListener("click", () => {
+  const r = R; if (!(r.t1 > 0)) return;
+  pending = {mode: st.mode === "lent" ? "lent" : "rapide", p1: r.P1, p2: r.Peq, V0: r.V0, Vt: r.Vt, Vsat: r.Vsat, k: r.k, t1: r.t1};
+  $("#sName").value = `${r.sty[0].split(/[,/]/)[0].trim()} – ${r.keg ? r.keg.name : "fût"}`;
+  $("#dlgTxt").textContent = pending.mode === "lent" ? `Détendeur sur ${fr(r.P1)} bar. Prêt vers ${when(Date.now() + r.t1 * 3.6e6)}.` : `Détendeur sur ${fr(r.P1)} bar dès maintenant. Fin vers ${when(Date.now() + r.t1 * 3.6e6)}, puis ${fr(r.Peq)} bar.`;
+  $("#dlg").hidden = false; show("en-cours"); $("#sName").focus();
+});
+$("#dlgNo").addEventListener("click", () => { $("#dlg").hidden = true; pending = null; });
+$("#dlgOk").addEventListener("click", () => {
+  if (!pending) return;
+  const start = Date.now(), s = Object.assign({id: "s" + start.toString(36), name: $("#sName").value.trim() || "Mon fût", start, end: start + pending.t1 * 3.6e6}, pending);
+  if (NATIVE) { try { const a = alarmText(s); NATIVE.schedule(s.id, s.end, a.title, a.text); } catch (e) {} }
+  ss = [s, ...ss].slice(0, 30); pending = null; $("#dlg").hidden = true; save("sessions", ss); renderCards(); renderPerm();
+});
+$("#cards").addEventListener("click", e => { const id = e.target.dataset.del; if (!id) return; if (NATIVE) { try { NATIVE.cancel(id); } catch (err) {} } ss = ss.filter(s => s.id !== id); save("sessions", ss); renderCards(); });
+$("#v-equipement").addEventListener("change", e => {
+  const tr = e.target.closest("tr"); if (!tr || !e.target.dataset.f) return;
+  const item = eq[tr.dataset.k].find(x => x.id === tr.dataset.id); if (!item) return;
+  const f = e.target.dataset.f; item[f] = f === "name" ? e.target.value : (Number.isFinite(num(e.target.value)) ? num(e.target.value) : "");
+  save("equip", eq); fillSelects(); renderCalc();
+});
+$("#v-equipement").addEventListener("click", e => {
+  if (e.target.matches("[data-rm]")) { const tr = e.target.closest("tr"), list = eq[tr.dataset.k]; if (list.length < 2) return; eq[tr.dataset.k] = list.filter(x => x.id !== tr.dataset.id); }
+  else if (e.target.id === "addKeg") eq.kegs.push({id: "k" + Date.now().toString(36), name: "Nouveau fût", d: 21, cap: "", pmax: ""});
+  else if (e.target.id === "addFerm") eq.ferms.push({id: "f" + Date.now().toString(36), name: "Nouveau fermenteur", d: 35, vol: 30, pmax: ""});
+  else return;
+  save("equip", eq); renderEq(); fillSelects(); renderCalc();
+});
+
+function renderPerm() {
+  if (!NATIVE) return;
+  $("#alNote").textContent = "Ton téléphone sonne à l'heure de fin, même écran verrouillé. Supprimer une carbonatation annule son alarme.";
+  $("#testBox").hidden = false;
+  let msg = "";
+  try { if (!NATIVE.notificationsAllowed()) msg = "Les notifications de Carbo sont bloquées : sans elles, l'alarme ne s'affichera pas."; else if (!NATIVE.exactAllowed()) msg = "Android peut retarder l'alarme de quelques minutes (alarmes exactes non autorisées)."; } catch (e) {}
+  $("#permTxt").textContent = msg; $("#perm").hidden = !msg;
+}
+$("#permBtn").addEventListener("click", () => { try { NATIVE.openNotificationSettings(); } catch (e) {} });
+$("#testAl").addEventListener("click", () => {
+  try { NATIVE.schedule("test", Date.now() + 10000, "Carbo : alarme de test", "Si tu vois ce message, les alarmes fonctionnent."); $("#testMsg").textContent = "Alarme dans 10 secondes…"; }
+  catch (e) { $("#testMsg").textContent = "Impossible de programmer l'alarme."; }
+});
+window.addEventListener("carbo-native", renderPerm);
+
+fillSelects(); renderEq(); renderCalc(); renderCards(); renderPerm();
+const h0 = location.hash.slice(1); show(["calcul", "en-cours", "equipement"].includes(h0) ? h0 : "calcul");
+setInterval(() => { if (view === "en-cours") renderCards(); }, 30000);
+initDb();
+}
+</script>
+</body>
+</html>

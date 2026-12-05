@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Clé de signature : carbo-release.keystore.enc, chiffrée ; déchiffrée par GitHub Actions avec le secret
+// CARBO_KEYSTORE_PASSWORD. Sans ce secret, l'APK est signé avec une clé temporaire.
+def ksPath = System.getenv("CARBO_KEYSTORE")
+
+android {
+    namespace 'nc.carbo.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'nc.carbo.app'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
+        versionName "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+    }
+
+    signingConfigs {
+        carbo {
+            if (ksPath) {
+                storeFile file(ksPath)
+                storePassword System.getenv("CARBO_KEYSTORE_PASSWORD")
+                keyAlias 'carbo'
+                keyPassword System.getenv("CARBO_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig ksPath ? signingConfigs.carbo : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
