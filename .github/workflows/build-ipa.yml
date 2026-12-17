@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Logique Swift (CarboCore)
         run: |
@@ -40,7 +40,7 @@ jobs:
       contents: write
     steps:
       - name: Récupérer le code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Récupérer l'image Theos
         run: docker pull docker.io/nem0oo/theos
@@ -62,7 +62,7 @@ jobs:
           cp ios/packages/*.ipa Carbo.ipa
 
       - name: Garder l'IPA (artefact)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: Carbo-ipa-${{ github.sha }}
           path: Carbo.ipa
