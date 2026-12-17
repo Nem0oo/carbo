@@ -1,0 +1,82 @@
+name: Construire l'IPA Carbo (iOS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - "app/src/main/assets/index.html"
+      - ".github/workflows/build-ipa.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - "app/src/main/assets/index.html"
+      - ".github/workflows/build-ipa.yml"
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Logique Swift (CarboCore)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE/ios":/code -w /code \
+            swift:5.10-jammy swift test --scratch-path /tmp/carbo-build
+
+      - name: Correctif CSS pour iOS < 17.5 (compat.js)
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/w -w /w \
+            node:22-alpine node --test ios/Tests/compat.test.js
+
+  build:
+    name: IPA (Theos)
+    needs: tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+
+      - name: Récupérer l'image Theos
+        run: docker pull docker.io/nem0oo/theos
+
+      # Le runner a l'uid 1001, l'utilisateur builder de l'image l'uid 1000 : il doit pouvoir
+      # écrire dans le dépôt monté.
+      - name: Rendre le dépôt accessible en écriture
+        run: chmod -R a+rwX "$GITHUB_WORKSPACE"
+
+      - name: Numéro de build
+        run: |
+          sed -i '/<key>CFBundleVersion<\/key>/{n;s|<string>.*</string>|<string>${{ github.run_number }}</string>|}' \
+            ios/Resources/Info.plist
+
+      - name: Compiler l'appli
+        run: |
+          docker run --rm -v "$GITHUB_WORKSPACE":/home/builder/code -w /home/builder/code/ios \
+            docker.io/nem0oo/theos make package PACKAGE_FORMAT=ipa FINALPACKAGE=1
+          cp ios/packages/*.ipa Carbo.ipa
+
+      - name: Garder l'IPA (artefact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Carbo-ipa-${{ github.sha }}
+          path: Carbo.ipa
+          if-no-files-found: error
+
+      # Release « ios » à part, jamais marquée latest : le lien
+      # releases/latest/download/Carbo.apk continue de donner l'APK.
+      - name: Publier l'IPA dans la release ios
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete ios --cleanup-tag --yes || true
+          gh release create ios Carbo.ipa \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "Carbo iOS (build ${{ github.run_number }})" \
+            --notes "IPA sans signature Apple, à installer avec Sideloadly, AltStore ou TrollStore. Compilée par Theos depuis le commit $GITHUB_SHA."

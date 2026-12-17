@@ -3,3 +3,17 @@ build/
 local.properties
 *.iml
 .idea/
+
+# iOS (Theos, SwiftPM)
+ios/.theos/
+ios/packages/
+ios/obj/
+ios/.build/
+*.ipa
+
+# Claude
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+CLAUDE-SECURITY-*/
+docs/plans/

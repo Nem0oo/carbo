@@ -6,7 +6,9 @@ Appli Android gratuite pour les brasseurs amateurs : elle calcule la pression à
 
 **https://github.com/julo2nc/carbo/releases/latest/download/Carbo.apk**
 
-Ce lien donne toujours la dernière version. Android 8 et plus uniquement (pas d'iPhone).
+Ce lien donne toujours la dernière version. Android 8 et plus.
+
+**iPhone (iOS 16 et plus)** : **https://github.com/Nem0oo/carbo/releases/download/ios/Carbo.ipa**. L'appli n'est pas sur l'App Store : l'IPA s'installe avec Sideloadly, AltStore ou TrollStore (voir [ios/README.md](ios/README.md)).
 
 ## Installer
 
@@ -30,3 +32,4 @@ Modèle : formule de Zahm & Nagel pour l'équilibre CO2, cinétique du premier o
 - `app/src/main/assets/index.html` : interface et calcul.
 - `app/src/main/java/nc/carbo/app/` : alarmes Android (exactes, même écran verrouillé, reprogrammées après un redémarrage).
 - `.github/workflows/build-apk.yml` : GitHub compile l'APK à chaque modification et le publie dans *Releases*.
+- `ios/` : appli iPhone, même page dans une WebView, alarmes en notifications iOS. `.github/workflows/build-ipa.yml` la compile avec Theos et publie l'IPA dans la release `ios`.
