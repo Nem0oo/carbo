@@ -3,6 +3,9 @@ name: Construire l'APK Carbo
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "ios/**"
+      - ".github/workflows/build-ipa.yml"
   workflow_dispatch:
 
 permissions:

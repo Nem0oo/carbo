@@ -1,0 +1,8 @@
+Package: fr.gcourtot.carbo
+Name: Carbo
+Version: 1.0.0
+Architecture: iphoneos-arm64
+Description: Pression de carbonatation en fût et alarme de fin
+Section: Utilities
+Author: julo2nc
+Maintainer: Nem0oo
