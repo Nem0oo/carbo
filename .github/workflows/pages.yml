@@ -1,0 +1,41 @@
+name: Publier la page Carbo (GitHub Pages)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "app/src/main/assets/index.html"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Une seule publication à la fois ; celle en cours va jusqu'au bout.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v5
+
+      - name: Préparer le site
+        run: mkdir site && cp app/src/main/assets/index.html site/
+
+      - name: Envoyer le site
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - name: Publier
+        id: deploy
+        uses: actions/deploy-pages@v4
